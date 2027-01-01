@@ -7,20 +7,29 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.syriano.app.ui.screens.HomeScreen
@@ -28,7 +37,8 @@ import com.syriano.app.ui.screens.LearningScreen
 import com.syriano.app.ui.screens.SettingsScreen
 import com.syriano.app.ui.theme.*
 import kotlinx.coroutines.delay
-import java.util.UUID
+import kotlinx.coroutines.launch
+import java.security.SecureRandom
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,6 +89,10 @@ fun MainNavigation() {
         mutableStateOf("HOME")
     }
 
+    var terminalToken by remember {
+        mutableStateOf<String?>(null)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -91,37 +105,62 @@ fun MainNavigation() {
                 "HOME" -> HomeScreen()
                 "LEARNING" -> LearningScreen()
                 "SETTINGS" -> SettingsScreen()
-                "CONNECT" -> ConnectionSetupScreen()
+
+                "CONNECT" -> ConnectionSetupScreen(
+                    onTerminalReady = { token ->
+                        terminalToken = token
+                        currentScreen = "TERMINAL"
+                    }
+                )
+
+                "TERMINAL" -> {
+                    val token = terminalToken
+
+                    if (token != null) {
+                        TerminalScreen(
+                            token = token,
+                            onBack = {
+                                currentScreen = "CONNECT"
+                            }
+                        )
+                    } else {
+                        currentScreen = "CONNECT"
+                    }
+                }
             }
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(DarkBlue)
-                .padding(vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            listOf(
-                "HOME",
-                "LEARNING",
-                "CONNECT",
-                "SETTINGS"
-            ).forEach { screen ->
-                Text(
-                    text = screen,
-                    color = if (currentScreen == screen) Cyan else Muted,
-                    modifier = Modifier.clickable {
-                        currentScreen = screen
-                    }
-                )
+        if (currentScreen != "TERMINAL") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(DarkBlue)
+                    .padding(vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                listOf(
+                    "HOME",
+                    "LEARNING",
+                    "CONNECT",
+                    "SETTINGS"
+                ).forEach { screen ->
+                    Text(
+                        text = screen,
+                        color = if (currentScreen == screen) Cyan else Muted,
+                        modifier = Modifier.clickable {
+                            currentScreen = screen
+                        }
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-fun ConnectionSetupScreen() {
+fun ConnectionSetupScreen(
+    onTerminalReady: (String) -> Unit
+) {
     val context = LocalContext.current
 
     var selectedEnvironment by remember {
@@ -144,16 +183,12 @@ fun ConnectionSetupScreen() {
         mutableStateOf(false)
     }
 
-    var testing by remember {
+    var preparing by remember {
         mutableStateOf(false)
     }
 
     var helpText by remember {
         mutableStateOf<String?>(null)
-    }
-
-    var bindingCode by remember {
-        mutableStateOf(UUID.randomUUID().toString().take(8).uppercase())
     }
 
     val externalAppsCommand =
@@ -163,8 +198,7 @@ fun ConnectionSetupScreen() {
         checks = TermuxEnvironmentChecker.check(context)
 
         if (!checks.termuxInstalled ||
-            !checks.runCommandPermissionGranted ||
-            !externalAppsConfirmed
+            !checks.runCommandPermissionGranted
         ) {
             connectionSuccess = false
             connectionStatus = "توجد شروط غير مكتملة"
@@ -178,7 +212,7 @@ fun ConnectionSetupScreen() {
         if (launchIntent != null) {
             context.startActivity(launchIntent)
         } else {
-            helpText = "تطبيق Termux غير مثبت على الجهاز."
+            helpText = "تطبيق Termux غير مثبت."
         }
     }
 
@@ -190,6 +224,15 @@ fun ConnectionSetupScreen() {
         clipboard.setPrimaryClip(
             ClipData.newPlainText(label, text)
         )
+    }
+
+    fun generateToken(): String {
+        val bytes = ByteArray(32)
+        SecureRandom().nextBytes(bytes)
+
+        return bytes.joinToString("") {
+            "%02x".format(it)
+        }
     }
 
     Column(
@@ -207,7 +250,7 @@ fun ConnectionSetupScreen() {
         )
 
         Text(
-            text = "أكمل الشروط التالية حتى يتمكن SYRIANO من تشغيل البيئة.",
+            text = "أكمل الشروط لتشغيل البيئة من SYRIANO.",
             color = Muted,
             fontSize = 14.sp
         )
@@ -248,7 +291,7 @@ fun ConnectionSetupScreen() {
                 shape = MaterialTheme.shapes.medium
             ) {
                 Text(
-                    text = "سيستخدم SYRIANO تطبيق Termux كمحرك، ثم يثبت Debian ويجهزه داخله تلقائياً. إعداد Linux لم يُنفذ بعد.",
+                    text = "سيجهز SYRIANO محرك Termux أولاً، ثم يثبت Debian داخله تلقائياً. ربط Linux لم يكتمل بعد.",
                     color = Color.White,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -266,10 +309,10 @@ fun ConnectionSetupScreen() {
 
         CheckRow(
             title = "1. تثبيت Termux",
-            description = "وجود تطبيق Termux على الجهاز",
+            description = "وجود التطبيق على الجهاز",
             passed = checks.termuxInstalled,
             onHelp = {
-                helpText = "يجب تثبيت Termux من مصدر رسمي. إذا كان مثبتاً، لن تحتاج إلى تنزيله مرة أخرى."
+                helpText = "يجب تثبيت Termux من مصدر رسمي."
             }
         )
 
@@ -278,7 +321,7 @@ fun ConnectionSetupScreen() {
             description = "السماح لـ SYRIANO بإرسال الأوامر",
             passed = checks.runCommandPermissionGranted,
             onHelp = {
-                helpText = "هذه صلاحية Android تسمح لـ SYRIANO بطلب تشغيل الأوامر عبر Termux. يجب منحها من إعدادات Android إذا ظهرت ضمن صلاحيات التطبيق."
+                helpText = "يجب منح SYRIANO صلاحية RUN_COMMAND من إعدادات Android إذا كانت متاحة."
             }
         )
 
@@ -287,25 +330,16 @@ fun ConnectionSetupScreen() {
             description = "allow-external-apps = true",
             passed = externalAppsConfirmed,
             onHelp = {
-                helpText = "هذا إعداد أمان داخل Termux. سننسخ لك أمراً يفعّله في ملف إعدادات Termux، ثم تعود إلى SYRIANO وتؤكد إتمامه."
+                helpText = "هذا إعداد أمان داخل Termux. يجب تنفيذ أمر التفعيل مرة واحدة ثم تأكيده هنا."
             }
         )
 
         CheckRow(
-            title = "4. كود الربط",
-            description = "رمز أولي خاص بهذه الجلسة",
-            passed = false,
-            onHelp = {
-                helpText = "الكود الحالي للنسخ فقط. بروتوكول الربط الفعلي لم يُنفذ بعد."
-            }
-        )
-
-        CheckRow(
-            title = "5. الاتصال",
+            title = "4. خادم الطرفية",
             description = connectionStatus,
             passed = connectionSuccess,
             onHelp = {
-                helpText = "سيُرسل SYRIANO أمراً تجريبياً إلى Termux، ثم ينتظر استلام النتيجة للتحقق من الاتصال."
+                helpText = "سيجهز SYRIANO خادم PTY داخل Termux، ثم يتحقق من إمكانية الوصول إليه."
             }
         )
 
@@ -314,11 +348,12 @@ fun ConnectionSetupScreen() {
         if (!checks.termuxInstalled) {
             Button(
                 onClick = {
-                    val intent = Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://f-droid.org/packages/com.termux/")
+                    context.startActivity(
+                        Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://f-droid.org/packages/com.termux/")
+                        )
                     )
-                    context.startActivity(intent)
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -328,11 +363,12 @@ fun ConnectionSetupScreen() {
 
         OutlinedButton(
             onClick = {
-                val intent = Intent(
-                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                    Uri.parse("package:${context.packageName}")
+                context.startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:${context.packageName}")
+                    )
                 )
-                context.startActivity(intent)
             },
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -357,7 +393,7 @@ fun ConnectionSetupScreen() {
             onClick = {
                 externalAppsConfirmed = true
                 connectionSuccess = false
-                connectionStatus = "تم تأكيد التفعيل يدوياً، بانتظار اختبار الاتصال"
+                connectionStatus = "تم التأكيد اليدوي، لم يتم اختبار الخادم بعد"
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = checks.termuxInstalled && !externalAppsConfirmed
@@ -365,69 +401,64 @@ fun ConnectionSetupScreen() {
             Text("تم تفعيل السماح داخل Termux")
         }
 
-        Surface(
-            color = Color(0xFF101A29),
-            shape = MaterialTheme.shapes.medium
-        ) {
-            Column(
-                modifier = Modifier.padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "كود الربط الأولي",
-                    color = Muted
-                )
-
-                Text(
-                    text = bindingCode,
-                    color = Cyan,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 3.sp
-                )
-
-                OutlinedButton(
-                    onClick = {
-                        copyText(bindingCode, "SYRIANO Binding Code")
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("نسخ كود الربط")
-                }
-            }
-        }
-
         Button(
             onClick = {
                 refreshChecks()
 
-                if (checks.termuxInstalled &&
-                    checks.runCommandPermissionGranted &&
-                    externalAppsConfirmed &&
-                    !testing
-                ) {
-                    testing = true
-                    connectionSuccess = false
-                    connectionStatus = "جارٍ اختبار الاتصال..."
+                if (!checks.readyForConnection) {
+                    connectionStatus = "أكمل شروط Termux والصلاحيات أولاً"
+                    return@Button
+                }
 
-                    TermuxConnectionManager().testConnection(context) { result ->
-                        testing = false
-                        connectionSuccess = result.success
-                        connectionStatus = result.message
+                if (!externalAppsConfirmed) {
+                    connectionStatus = "فعّل السماح بالتطبيقات الخارجية أولاً"
+                    return@Button
+                }
+
+                if (preparing) return@Button
+
+                preparing = true
+                connectionSuccess = false
+                connectionStatus = "جارٍ تجهيز خادم الطرفية..."
+
+                val token = generateToken()
+
+                TermuxPtyBridge.prepareAndVerify(
+                    context = context,
+                    token = token
+                ) { result ->
+                    preparing = false
+                    connectionSuccess = result.success
+                    connectionStatus = result.message
+
+                    if (result.success) {
+                        onTerminalReady(token)
+                    } else {
+                        helpText = buildString {
+                            append(result.message)
+
+                            if (result.error.isNotBlank()) {
+                                append("\n\n")
+                                append(result.error)
+                            }
+
+                            if (result.output.isNotBlank()) {
+                                append("\n\n")
+                                append(result.output)
+                            }
+                        }
                     }
-                } else if (!checks.termuxInstalled) {
-                    connectionStatus = "Termux غير مثبت"
-                } else if (!checks.runCommandPermissionGranted) {
-                    connectionStatus = "صلاحية RUN_COMMAND غير ممنوحة"
-                } else if (!externalAppsConfirmed) {
-                    connectionStatus = "لم تؤكد تفعيل السماح بالتطبيقات الخارجية"
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = !testing
+            enabled = !preparing
         ) {
             Text(
-                if (testing) "جارٍ الفحص..." else "تم، افحص الآن"
+                if (preparing) {
+                    "جارٍ تجهيز المحرك..."
+                } else {
+                    "تجهيز المحرك وفتح الطرفية"
+                }
             )
         }
 
@@ -437,7 +468,7 @@ fun ConnectionSetupScreen() {
                     helpText = null
                 },
                 title = {
-                    Text("شرح الشرط")
+                    Text("معلومات")
                 },
                 text = {
                     Text(helpText.orEmpty())
@@ -510,5 +541,317 @@ fun CheckRow(
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
+    }
+}
+
+@Composable
+fun TerminalScreen(
+    token: String,
+    onBack: () -> Unit
+) {
+    val mainHandler = remember {
+        Handler(Looper.getMainLooper())
+    }
+
+    val scrollState = rememberScrollState()
+    val horizontalState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+
+    var terminalOutput by remember {
+        mutableStateOf("SYRIANO TERMINAL\n")
+    }
+
+    var inputText by remember {
+        mutableStateOf("")
+    }
+
+    var connected by remember {
+        mutableStateOf(false)
+    }
+
+    var connectionStatus by remember {
+        mutableStateOf("جارٍ الاتصال بمحرك الطرفية...")
+    }
+
+    var ctrlActive by remember {
+        mutableStateOf(false)
+    }
+
+    var altActive by remember {
+        mutableStateOf(false)
+    }
+
+    var session by remember {
+        mutableStateOf<TermuxPtyBridge.PtySession?>(null)
+    }
+
+    fun sendKey(value: String) {
+        if (connected) {
+            session?.send(value)
+        }
+    }
+
+    fun submitInput() {
+        if (!connected) return
+
+        sendKey("\r")
+        inputText = ""
+        ctrlActive = false
+        altActive = false
+    }
+
+    DisposableEffect(token) {
+        val newSession = TermuxPtyBridge.connect(
+            token = token,
+            onConnected = {
+                mainHandler.post {
+                    connected = true
+                    connectionStatus = "متصل بمحرك الطرفية"
+                    terminalOutput += "PTY connected\n"
+                }
+            },
+            onOutput = { output ->
+                mainHandler.post {
+                    terminalOutput =
+                        (terminalOutput + output).takeLast(60000)
+
+                    scope.launch {
+                        scrollState.animateScrollTo(
+                            scrollState.maxValue
+                        )
+                    }
+                }
+            },
+            onError = { error ->
+                mainHandler.post {
+                    connected = false
+                    connectionStatus = error
+                }
+            }
+        )
+
+        session = newSession
+
+        onDispose {
+            newSession.close()
+            session = null
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF050505))
+            .padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "SYRIANO TERMINAL",
+                color = Color(0xFF00E5FF),
+                fontSize = 16.sp
+            )
+
+            TextButton(onClick = onBack) {
+                Text("رجوع")
+            }
+        }
+
+        Text(
+            text = connectionStatus,
+            color = if (connected) {
+                Color(0xFF55D68B)
+            } else {
+                Color(0xFFFFB74D)
+            },
+            fontSize = 11.sp
+        )
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .background(Color.Black)
+                .padding(8.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .horizontalScroll(horizontalState)
+            ) {
+                Text(
+                    text = terminalOutput,
+                    color = Color(0xFFB7F7C5),
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    softWrap = false
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = ">",
+                    color = Color(0xFF00E5FF),
+                    fontSize = 15.sp
+                )
+
+                Spacer(modifier = Modifier.width(7.dp))
+
+                BasicTextField(
+                    value = inputText,
+                    onValueChange = { newValue ->
+                        if (!connected) return@BasicTextField
+
+                        var commonLength = 0
+
+                        while (
+                            commonLength < inputText.length &&
+                            commonLength < newValue.length &&
+                            inputText[commonLength] == newValue[commonLength]
+                        ) {
+                            commonLength++
+                        }
+
+                        val removedCount =
+                            inputText.length - commonLength
+
+                        val addedText =
+                            newValue.substring(commonLength)
+
+                        if (removedCount > 0) {
+                            sendKey("\u007f".repeat(removedCount))
+                        }
+
+                        if (addedText.isNotEmpty()) {
+                            var textToSend = addedText
+
+                            if (ctrlActive && textToSend.isNotEmpty()) {
+                                val character =
+                                    textToSend.first().uppercaseChar()
+
+                                sendKey(
+                                    (character.code and 31).toChar().toString()
+                                )
+
+                                textToSend = textToSend.drop(1)
+                                ctrlActive = false
+                            } else if (altActive && textToSend.isNotEmpty()) {
+                                sendKey("\u001B${textToSend.first()}")
+                                textToSend = textToSend.drop(1)
+                                altActive = false
+                            }
+
+                            if (textToSend.isNotEmpty()) {
+                                sendKey(textToSend)
+                            }
+                        }
+
+                        inputText = newValue
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    enabled = connected,
+                    singleLine = true,
+                    textStyle = TextStyle(
+                        color = Color(0xFFB7F7C5),
+                        fontSize = 15.sp
+                    ),
+                    cursorBrush = SolidColor(Color(0xFF00E5FF)),
+                    keyboardOptions = KeyboardOptions(
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            submitInput()
+                        }
+                    )
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            ShortcutButton("CTRL", ctrlActive) {
+                ctrlActive = !ctrlActive
+                altActive = false
+            }
+
+            ShortcutButton("ALT", altActive) {
+                altActive = !altActive
+                ctrlActive = false
+            }
+
+            ShortcutButton("ESC") {
+                sendKey("\u001B")
+            }
+
+            ShortcutButton("TAB") {
+                sendKey("\t")
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            ShortcutButton("↑") {
+                sendKey("\u001B[A")
+            }
+
+            ShortcutButton("↓") {
+                sendKey("\u001B[B")
+            }
+
+            ShortcutButton("←") {
+                sendKey("\u001B[D")
+            }
+
+            ShortcutButton("→") {
+                sendKey("\u001B[C")
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShortcutButton(
+    label: String,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(
+            horizontal = 12.dp,
+            vertical = 7.dp
+        ),
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (active) {
+                Color(0xFF164B5A)
+            } else {
+                Color(0xFF151515)
+            },
+            contentColor = if (active) {
+                Color(0xFF00E5FF)
+            } else {
+                Color.White
+            }
+        )
+    ) {
+        Text(label)
     }
 }
