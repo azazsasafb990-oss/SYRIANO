@@ -43,23 +43,14 @@ import java.security.SecureRandom
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
         setContent {
             SyrianoTheme {
-                var showSplash by remember {
-                    mutableStateOf(true)
-                }
-
+                var showSplash by remember { mutableStateOf(true) }
                 LaunchedEffect(Unit) {
                     delay(1500)
                     showSplash = false
                 }
-
-                if (showSplash) {
-                    SplashScreen()
-                } else {
-                    MainNavigation()
-                }
+                if (showSplash) SplashScreen() else MainNavigation()
             }
         }
     }
@@ -68,9 +59,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun SplashScreen() {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(0xFF050505)),
+        modifier = Modifier.fillMaxSize().background(Color(0xFF050505)),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -85,43 +74,29 @@ fun SplashScreen() {
 
 @Composable
 fun MainNavigation() {
-    var currentScreen by remember {
-        mutableStateOf("HOME")
-    }
-
-    var terminalToken by remember {
-        mutableStateOf<String?>(null)
-    }
+    var currentScreen by remember { mutableStateOf("HOME") }
+    var terminalToken by remember { mutableStateOf<String?>(null) }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Navy)
+        modifier = Modifier.fillMaxSize().background(Navy)
     ) {
-        Box(
-            modifier = Modifier.weight(1f)
-        ) {
+        Box(modifier = Modifier.weight(1f)) {
             when (currentScreen) {
                 "HOME" -> HomeScreen()
                 "LEARNING" -> LearningScreen()
                 "SETTINGS" -> SettingsScreen()
-
                 "CONNECT" -> ConnectionSetupScreen(
                     onTerminalReady = { token ->
                         terminalToken = token
                         currentScreen = "TERMINAL"
                     }
                 )
-
                 "TERMINAL" -> {
                     val token = terminalToken
-
                     if (token != null) {
                         TerminalScreen(
                             token = token,
-                            onBack = {
-                                currentScreen = "CONNECT"
-                            }
+                            onBack = { currentScreen = "CONNECT" }
                         )
                     } else {
                         currentScreen = "CONNECT"
@@ -132,24 +107,14 @@ fun MainNavigation() {
 
         if (currentScreen != "TERMINAL") {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(DarkBlue)
-                    .padding(vertical = 14.dp),
+                modifier = Modifier.fillMaxWidth().background(DarkBlue).padding(vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                listOf(
-                    "HOME",
-                    "LEARNING",
-                    "CONNECT",
-                    "SETTINGS"
-                ).forEach { screen ->
+                listOf("HOME", "LEARNING", "CONNECT", "SETTINGS").forEach { screen ->
                     Text(
                         text = screen,
                         color = if (currentScreen == screen) Cyan else Muted,
-                        modifier = Modifier.clickable {
-                            currentScreen = screen
-                        }
+                        modifier = Modifier.clickable { currentScreen = screen }
                     )
                 }
             }
@@ -158,57 +123,29 @@ fun MainNavigation() {
 }
 
 @Composable
-fun ConnectionSetupScreen(
-    onTerminalReady: (String) -> Unit
-) {
+fun ConnectionSetupScreen(onTerminalReady: (String) -> Unit) {
     val context = LocalContext.current
-
-    var selectedEnvironment by remember {
-        mutableStateOf("Termux")
-    }
-
-    var checks by remember {
-        mutableStateOf(TermuxEnvironmentChecker.check(context))
-    }
-
-    var externalAppsConfirmed by remember {
-        mutableStateOf(false)
-    }
-
-    var connectionStatus by remember {
-        mutableStateOf("لم يتم اختبار الاتصال بعد")
-    }
-
-    var connectionSuccess by remember {
-        mutableStateOf(false)
-    }
-
-    var preparing by remember {
-        mutableStateOf(false)
-    }
-
-    var helpText by remember {
-        mutableStateOf<String?>(null)
-    }
+    var selectedEnvironment by remember { mutableStateOf("Termux") }
+    var checks by remember { mutableStateOf(TermuxEnvironmentChecker.check(context)) }
+    var externalAppsConfirmed by remember { mutableStateOf(false) }
+    var connectionStatus by remember { mutableStateOf("لم يتم اختبار الاتصال بعد") }
+    var connectionSuccess by remember { mutableStateOf(false) }
+    var preparing by remember { mutableStateOf(false) }
+    var helpText by remember { mutableStateOf<String?>(null) }
 
     val externalAppsCommand =
         "mkdir -p ~/.termux && touch ~/.termux/termux.properties && if grep -q '^[[:space:]]*allow-external-apps[[:space:]]*=' ~/.termux/termux.properties; then sed -i 's/^[[:space:]]*allow-external-apps[[:space:]]*=.*/allow-external-apps = true/' ~/.termux/termux.properties; else printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties; fi && termux-reload-settings"
 
     fun refreshChecks() {
         checks = TermuxEnvironmentChecker.check(context)
-
-        if (!checks.termuxInstalled ||
-            !checks.runCommandPermissionGranted
-        ) {
+        if (!checks.termuxInstalled || !checks.runCommandPermissionGranted) {
             connectionSuccess = false
             connectionStatus = "توجد شروط غير مكتملة"
         }
     }
 
     fun openTermux() {
-        val launchIntent = context.packageManager
-            .getLaunchIntentForPackage("com.termux")
-
+        val launchIntent = context.packageManager.getLaunchIntentForPackage("com.termux")
         if (launchIntent != null) {
             context.startActivity(launchIntent)
         } else {
@@ -217,29 +154,18 @@ fun ConnectionSetupScreen(
     }
 
     fun copyText(text: String, label: String) {
-        val clipboard = context.getSystemService(
-            Context.CLIPBOARD_SERVICE
-        ) as ClipboardManager
-
-        clipboard.setPrimaryClip(
-            ClipData.newPlainText(label, text)
-        )
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     fun generateToken(): String {
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
-
-        return bytes.joinToString("") {
-            "%02x".format(it)
-        }
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Text(
@@ -248,7 +174,6 @@ fun ConnectionSetupScreen(
             fontSize = 25.sp,
             fontWeight = FontWeight.Bold
         )
-
         Text(
             text = "أكمل الشروط لتشغيل البيئة من SYRIANO.",
             color = Muted,
@@ -261,13 +186,12 @@ fun ConnectionSetupScreen(
         ) {
             listOf("Termux", "Linux").forEach { environment ->
                 val selected = selectedEnvironment == environment
-
                 Surface(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clickable {
-                            selectedEnvironment = environment
-                        },
+                    modifier = Modifier.weight(1f).clickable {
+                        selectedEnvironment = environment
+                        connectionSuccess = false
+                        connectionStatus = "لم يتم اختبار الاتصال بعد"
+                    },
                     color = if (selected) DarkBlue else Color(0xFF151D2B),
                     shape = MaterialTheme.shapes.medium,
                     border = androidx.compose.foundation.BorderStroke(
@@ -286,12 +210,9 @@ fun ConnectionSetupScreen(
         }
 
         if (selectedEnvironment == "Linux") {
-            Surface(
-                color = Color(0xFF192638),
-                shape = MaterialTheme.shapes.medium
-            ) {
+            Surface(color = Color(0xFF192638), shape = MaterialTheme.shapes.medium) {
                 Text(
-                    text = "سيجهز SYRIANO محرك Termux أولاً، ثم يثبت Debian داخله تلقائياً. ربط Linux لم يكتمل بعد.",
+                    text = "سيجهز SYRIANO محرك Termux ثم يثبت Debian ويجهز الحزم الأساسية داخله تلقائياً.",
                     color = Color.White,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -299,7 +220,6 @@ fun ConnectionSetupScreen(
         }
 
         HorizontalDivider(color = Muted.copy(alpha = 0.25f))
-
         Text(
             text = "شروط التجهيز",
             color = Color.White,
@@ -311,36 +231,25 @@ fun ConnectionSetupScreen(
             title = "1. تثبيت Termux",
             description = "وجود التطبيق على الجهاز",
             passed = checks.termuxInstalled,
-            onHelp = {
-                helpText = "يجب تثبيت Termux من مصدر رسمي."
-            }
+            onHelp = { helpText = "يجب تثبيت Termux من مصدر رسمي." }
         )
-
         CheckRow(
             title = "2. صلاحية RUN_COMMAND",
             description = "السماح لـ SYRIANO بإرسال الأوامر",
             passed = checks.runCommandPermissionGranted,
-            onHelp = {
-                helpText = "يجب منح SYRIANO صلاحية RUN_COMMAND من إعدادات Android إذا كانت متاحة."
-            }
+            onHelp = { helpText = "يجب منح SYRIANO صلاحية RUN_COMMAND من إعدادات Android إذا كانت متاحة." }
         )
-
         CheckRow(
             title = "3. السماح بالتطبيقات الخارجية",
             description = "allow-external-apps = true",
             passed = externalAppsConfirmed,
-            onHelp = {
-                helpText = "هذا إعداد أمان داخل Termux. يجب تنفيذ أمر التفعيل مرة واحدة ثم تأكيده هنا."
-            }
+            onHelp = { helpText = "هذا إعداد أمان داخل Termux. يجب تنفيذ أمر التفعيل مرة واحدة ثم تأكيده هنا." }
         )
-
         CheckRow(
             title = "4. خادم الطرفية",
             description = connectionStatus,
             passed = connectionSuccess,
-            onHelp = {
-                helpText = "سيجهز SYRIANO خادم PTY داخل Termux، ثم يتحقق من إمكانية الوصول إليه."
-            }
+            onHelp = { helpText = "سيجهز SYRIANO خادم PTY داخل Termux، ثم يتحقق من إمكانية الوصول إليه." }
         )
 
         HorizontalDivider(color = Muted.copy(alpha = 0.25f))
@@ -377,10 +286,7 @@ fun ConnectionSetupScreen(
 
         Button(
             onClick = {
-                copyText(
-                    externalAppsCommand,
-                    "Termux external apps setup"
-                )
+                copyText(externalAppsCommand, "Termux external apps setup")
                 openTermux()
             },
             modifier = Modifier.fillMaxWidth(),
@@ -404,28 +310,30 @@ fun ConnectionSetupScreen(
         Button(
             onClick = {
                 refreshChecks()
-
                 if (!checks.readyForConnection) {
                     connectionStatus = "أكمل شروط Termux والصلاحيات أولاً"
                     return@Button
                 }
-
                 if (!externalAppsConfirmed) {
                     connectionStatus = "فعّل السماح بالتطبيقات الخارجية أولاً"
                     return@Button
                 }
-
                 if (preparing) return@Button
 
                 preparing = true
                 connectionSuccess = false
-                connectionStatus = "جارٍ تجهيز خادم الطرفية..."
+                connectionStatus = if (selectedEnvironment == "Linux") {
+                    "جارٍ تجهيز Debian وخادم الطرفية..."
+                } else {
+                    "جارٍ تجهيز خادم الطرفية..."
+                }
 
                 val token = generateToken()
 
                 TermuxPtyBridge.prepareAndVerify(
                     context = context,
-                    token = token
+                    token = token,
+                    environment = selectedEnvironment
                 ) { result ->
                     preparing = false
                     connectionSuccess = result.success
@@ -436,12 +344,10 @@ fun ConnectionSetupScreen(
                     } else {
                         helpText = buildString {
                             append(result.message)
-
                             if (result.error.isNotBlank()) {
                                 append("\n\n")
                                 append(result.error)
                             }
-
                             if (result.output.isNotBlank()) {
                                 append("\n\n")
                                 append(result.output)
@@ -453,32 +359,16 @@ fun ConnectionSetupScreen(
             modifier = Modifier.fillMaxWidth(),
             enabled = !preparing
         ) {
-            Text(
-                if (preparing) {
-                    "جارٍ تجهيز المحرك..."
-                } else {
-                    "تجهيز المحرك وفتح الطرفية"
-                }
-            )
+            Text(if (preparing) "جارٍ تجهيز المحرك..." else "تجهيز المحرك وفتح الطرفية")
         }
 
         if (helpText != null) {
             AlertDialog(
-                onDismissRequest = {
-                    helpText = null
-                },
-                title = {
-                    Text("معلومات")
-                },
-                text = {
-                    Text(helpText.orEmpty())
-                },
+                onDismissRequest = { helpText = null },
+                title = { Text("معلومات") },
+                text = { Text(helpText.orEmpty()) },
                 confirmButton = {
-                    TextButton(
-                        onClick = {
-                            helpText = null
-                        }
-                    ) {
+                    TextButton(onClick = { helpText = null }) {
                         Text("حسناً")
                     }
                 }
@@ -497,12 +387,8 @@ fun CheckRow(
     onHelp: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(
-                Color(0xFF111B2A),
-                MaterialTheme.shapes.medium
-            )
+        modifier = Modifier.fillMaxWidth()
+            .background(Color(0xFF111B2A), MaterialTheme.shapes.medium)
             .padding(13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -510,34 +396,20 @@ fun CheckRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Text(
-                text = title,
-                color = Color.White,
-                fontWeight = FontWeight.Bold
-            )
-
-            Text(
-                text = description,
-                color = Muted,
-                fontSize = 12.sp
-            )
+            Text(text = title, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(text = description, color = Muted, fontSize = 12.sp)
         }
-
         Text(
             text = if (passed) "مكتمل" else "غير مكتمل",
             color = if (passed) Color(0xFF55D68B) else Color(0xFFFFB74D),
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold
         )
-
         Spacer(modifier = Modifier.width(8.dp))
-
         Text(
             text = "?",
             color = Cyan,
-            modifier = Modifier
-                .clickable(onClick = onHelp)
-                .padding(5.dp),
+            modifier = Modifier.clickable(onClick = onHelp).padding(5.dp),
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold
         )
@@ -545,55 +417,26 @@ fun CheckRow(
 }
 
 @Composable
-fun TerminalScreen(
-    token: String,
-    onBack: () -> Unit
-) {
-    val mainHandler = remember {
-        Handler(Looper.getMainLooper())
-    }
-
+fun TerminalScreen(token: String, onBack: () -> Unit) {
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val scrollState = rememberScrollState()
     val horizontalState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
-    var terminalOutput by remember {
-        mutableStateOf("SYRIANO TERMINAL\n")
-    }
-
-    var inputText by remember {
-        mutableStateOf("")
-    }
-
-    var connected by remember {
-        mutableStateOf(false)
-    }
-
-    var connectionStatus by remember {
-        mutableStateOf("جارٍ الاتصال بمحرك الطرفية...")
-    }
-
-    var ctrlActive by remember {
-        mutableStateOf(false)
-    }
-
-    var altActive by remember {
-        mutableStateOf(false)
-    }
-
-    var session by remember {
-        mutableStateOf<TermuxPtyBridge.PtySession?>(null)
-    }
+    var terminalOutput by remember { mutableStateOf("SYRIANO TERMINAL\n") }
+    var inputText by remember { mutableStateOf("") }
+    var connected by remember { mutableStateOf(false) }
+    var connectionStatus by remember { mutableStateOf("جارٍ الاتصال بمحرك الطرفية...") }
+    var ctrlActive by remember { mutableStateOf(false) }
+    var altActive by remember { mutableStateOf(false) }
+    var session by remember { mutableStateOf<TermuxPtyBridge.PtySession?>(null) }
 
     fun sendKey(value: String) {
-        if (connected) {
-            session?.send(value)
-        }
+        if (connected) session?.send(value)
     }
 
     fun submitInput() {
         if (!connected) return
-
         sendKey("\r")
         inputText = ""
         ctrlActive = false
@@ -612,13 +455,9 @@ fun TerminalScreen(
             },
             onOutput = { output ->
                 mainHandler.post {
-                    terminalOutput =
-                        (terminalOutput + output).takeLast(60000)
-
+                    terminalOutput = (terminalOutput + output).takeLast(60000)
                     scope.launch {
-                        scrollState.animateScrollTo(
-                            scrollState.maxValue
-                        )
+                        scrollState.animateScrollTo(scrollState.maxValue)
                     }
                 }
             },
@@ -629,9 +468,7 @@ fun TerminalScreen(
                 }
             }
         )
-
         session = newSession
-
         onDispose {
             newSession.close()
             session = null
@@ -639,8 +476,7 @@ fun TerminalScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
+        modifier = Modifier.fillMaxSize()
             .background(Color(0xFF050505))
             .padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(7.dp)
@@ -650,38 +486,22 @@ fun TerminalScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = "SYRIANO TERMINAL",
-                color = Color(0xFF00E5FF),
-                fontSize = 16.sp
-            )
-
-            TextButton(onClick = onBack) {
-                Text("رجوع")
-            }
+            Text("SYRIANO TERMINAL", color = Color(0xFF00E5FF), fontSize = 16.sp)
+            TextButton(onClick = onBack) { Text("رجوع") }
         }
 
         Text(
             text = connectionStatus,
-            color = if (connected) {
-                Color(0xFF55D68B)
-            } else {
-                Color(0xFFFFB74D)
-            },
+            color = if (connected) Color(0xFF55D68B) else Color(0xFFFFB74D),
             fontSize = 11.sp
         )
 
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .background(Color.Black)
-                .padding(8.dp)
+            modifier = Modifier.weight(1f).fillMaxWidth()
+                .background(Color.Black).padding(8.dp)
         ) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
+                modifier = Modifier.weight(1f).fillMaxWidth()
                     .verticalScroll(scrollState)
                     .horizontalScroll(horizontalState)
             ) {
@@ -698,12 +518,7 @@ fun TerminalScreen(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = ">",
-                    color = Color(0xFF00E5FF),
-                    fontSize = 15.sp
-                )
-
+                Text(">", color = Color(0xFF00E5FF), fontSize = 15.sp)
                 Spacer(modifier = Modifier.width(7.dp))
 
                 BasicTextField(
@@ -712,7 +527,6 @@ fun TerminalScreen(
                         if (!connected) return@BasicTextField
 
                         var commonLength = 0
-
                         while (
                             commonLength < inputText.length &&
                             commonLength < newValue.length &&
@@ -721,11 +535,8 @@ fun TerminalScreen(
                             commonLength++
                         }
 
-                        val removedCount =
-                            inputText.length - commonLength
-
-                        val addedText =
-                            newValue.substring(commonLength)
+                        val removedCount = inputText.length - commonLength
+                        val addedText = newValue.substring(commonLength)
 
                         if (removedCount > 0) {
                             sendKey("\u007f".repeat(removedCount))
@@ -735,13 +546,8 @@ fun TerminalScreen(
                             var textToSend = addedText
 
                             if (ctrlActive && textToSend.isNotEmpty()) {
-                                val character =
-                                    textToSend.first().uppercaseChar()
-
-                                sendKey(
-                                    (character.code and 31).toChar().toString()
-                                )
-
+                                val character = textToSend.first().uppercaseChar()
+                                sendKey((character.code and 31).toChar().toString())
                                 textToSend = textToSend.drop(1)
                                 ctrlActive = false
                             } else if (altActive && textToSend.isNotEmpty()) {
@@ -750,79 +556,46 @@ fun TerminalScreen(
                                 altActive = false
                             }
 
-                            if (textToSend.isNotEmpty()) {
-                                sendKey(textToSend)
-                            }
+                            if (textToSend.isNotEmpty()) sendKey(textToSend)
                         }
 
                         inputText = newValue
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     enabled = connected,
                     singleLine = true,
-                    textStyle = TextStyle(
-                        color = Color(0xFFB7F7C5),
-                        fontSize = 15.sp
-                    ),
+                    textStyle = TextStyle(color = Color(0xFFB7F7C5), fontSize = 15.sp),
                     cursorBrush = SolidColor(Color(0xFF00E5FF)),
-                    keyboardOptions = KeyboardOptions(
-                        imeAction = ImeAction.Done
-                    ),
-                    keyboardActions = KeyboardActions(
-                        onDone = {
-                            submitInput()
-                        }
-                    )
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { submitInput() })
                 )
             }
         }
 
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             ShortcutButton("CTRL", ctrlActive) {
                 ctrlActive = !ctrlActive
                 altActive = false
             }
-
             ShortcutButton("ALT", altActive) {
                 altActive = !altActive
                 ctrlActive = false
             }
-
-            ShortcutButton("ESC") {
-                sendKey("\u001B")
-            }
-
-            ShortcutButton("TAB") {
-                sendKey("\t")
-            }
+            ShortcutButton("ESC") { sendKey("\u001B") }
+            ShortcutButton("TAB") { sendKey("\t") }
         }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
-            ShortcutButton("↑") {
-                sendKey("\u001B[A")
-            }
-
-            ShortcutButton("↓") {
-                sendKey("\u001B[B")
-            }
-
-            ShortcutButton("←") {
-                sendKey("\u001B[D")
-            }
-
-            ShortcutButton("→") {
-                sendKey("\u001B[C")
-            }
+            ShortcutButton("↑") { sendKey("\u001B[A") }
+            ShortcutButton("↓") { sendKey("\u001B[B") }
+            ShortcutButton("←") { sendKey("\u001B[D") }
+            ShortcutButton("→") { sendKey("\u001B[C") }
         }
     }
 }
@@ -835,21 +608,10 @@ private fun ShortcutButton(
 ) {
     OutlinedButton(
         onClick = onClick,
-        contentPadding = PaddingValues(
-            horizontal = 12.dp,
-            vertical = 7.dp
-        ),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 7.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (active) {
-                Color(0xFF164B5A)
-            } else {
-                Color(0xFF151515)
-            },
-            contentColor = if (active) {
-                Color(0xFF00E5FF)
-            } else {
-                Color.White
-            }
+            containerColor = if (active) Color(0xFF164B5A) else Color(0xFF151515),
+            contentColor = if (active) Color(0xFF00E5FF) else Color.White
         )
     ) {
         Text(label)
