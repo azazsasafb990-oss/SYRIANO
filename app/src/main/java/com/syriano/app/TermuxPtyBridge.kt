@@ -350,22 +350,28 @@ Server().start()
 
                 if (receivedId != expectedExecutionId) return
 
-                val bundle = intent.getBundleExtra("result")
+                // قراءة المفاتيح نفسها التي يرسلها PluginResultsService.
+                val stdout = intent.getStringExtra(
+                    PluginResultsService.KEY_STDOUT
+                ).orEmpty()
 
-                val stdout = bundle?.getString("stdout")
-                    ?: intent.getStringExtra("stdout").orEmpty()
+                val stderr = intent.getStringExtra(
+                    PluginResultsService.KEY_STDERR
+                ).orEmpty()
 
-                val stderr = bundle?.getString("stderr")
-                    ?: intent.getStringExtra("stderr").orEmpty()
+                val exitCode = intent.getIntExtra(
+                    PluginResultsService.KEY_EXIT_CODE,
+                    -1
+                )
 
-                val exitCode = bundle?.getInt("exitCode", -1)
-                    ?: intent.getIntExtra("exitCode", -1)
+                val errorCode = intent.getIntExtra(
+                    PluginResultsService.KEY_ERROR_CODE,
+                    -1
+                )
 
-                val errorCode = bundle?.getInt("err", 0)
-                    ?: intent.getIntExtra("err", 0)
-
-                val errorMessage = bundle?.getString("errmsg")
-                    ?: intent.getStringExtra("errmsg").orEmpty()
+                val errorMessage = intent.getStringExtra(
+                    PluginResultsService.KEY_ERROR_MESSAGE
+                ).orEmpty()
 
                 if (exitCode != 0 || errorCode != 0) {
                     finish(
