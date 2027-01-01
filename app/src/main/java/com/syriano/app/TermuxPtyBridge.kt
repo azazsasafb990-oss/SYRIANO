@@ -1,12 +1,17 @@
 
 package com.syriano.app
 
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Base64
-import java.io.BufferedReader
-import java.io.InputStreamReader
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 object TermuxPtyBridge {
@@ -14,9 +19,15 @@ object TermuxPtyBridge {
     private const val PORT = 8765
     private const val HOST = "127.0.0.1"
 
+    data class SetupResult(
+        val success: Boolean,
+        val message: String,
+        val output: String = "",
+        val error: String = ""
+    )
+
     private val serverScript = """
 import os
-import sys
 import socket
 import select
 import pty
@@ -26,7 +37,10 @@ import threading
 
 HOST = "127.0.0.1"
 PORT = 8765
-TOKEN = sys.argv[1]
+TOKEN_PATH = os.path.expanduser("~/.syriano/pty_token")
+
+with open(TOKEN_PATH, "r") as token_file:
+    TOKEN = token_file.read().strip()
 
 class Handler:
     def __init__(self, conn):
@@ -37,13 +51,14 @@ class Handler:
     def run(self):
         try:
             received = b""
+
             while b"\n" not in received:
-                part = self.conn.recv(256)
+                part = self.conn.recv(1)
                 if not part:
                     return
                 received += part
 
-            supplied = received.split(b"\n", 1)[0].decode("utf-8")
+            supplied = received.strip().decode("utf-8")
 
             if supplied != TOKEN:
                 self.conn.sendall(b"AUTH_FAILED\n")
@@ -91,6 +106,7 @@ class Handler:
 
         except Exception:
             pass
+
         finally:
             if self.process and self.process.poll() is None:
                 try:
@@ -126,6 +142,23 @@ class Server:
 Server().start()
 """.trimIndent()
 
+    private fun createSetupCommand(token: String): String {
+        val encodedScript = Base64.encodeToString(
+            serverScript.toByteArray(Charsets.UTF_8),
+            Base64.NO_WRAP
+        )
+
+        return """
+            pkg install -y python &&
+            mkdir -p ~/.syriano &&
+            printf '%s' '$token' > ~/.syriano/pty_token &&
+            chmod 600 ~/.syriano/pty_token &&
+            printf '%s' '$encodedScript' | base64 -d > ~/.syriano/pty_server.py &&
+            chmod 700 ~/.syriano/pty_server.py &&
+            (nohup python ~/.syriano/pty_server.py >/dev/null 2>&1 </dev/null &)
+        """.trimIndent()
+    }
+
     fun prepare(
         context: Context,
         token: String
@@ -140,25 +173,188 @@ Server().start()
             "Termux or RUN_COMMAND permission is unavailable"
         }
 
-        val encodedScript = Base64.encodeToString(
-            serverScript.toByteArray(Charsets.UTF_8),
-            Base64.NO_WRAP
-        )
-
-        val command = """
-            pkg install -y python &&
-            mkdir -p ~/.syriano &&
-            printf '%s' '$encodedScript' | base64 -d > ~/.syriano/pty_server.py &&
-            chmod 700 ~/.syriano/pty_server.py &&
-            printf '%s' '$token' > ~/.syriano/pty_token &&
-            chmod 600 ~/.syriano/pty_token &&
-            (nohup python ~/.syriano/pty_server.py '$token' >/dev/null 2>&1 </dev/null &)
-        """.trimIndent()
-
         return TermuxCommandClient.execute(
             context = context,
-            command = command
+            command = createSetupCommand(token)
         )
+    }
+
+    fun prepareAndVerify(
+        context: Context,
+        token: String,
+        onResult: (SetupResult) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        val handler = Handler(Looper.getMainLooper())
+
+        if (!token.matches(Regex("[A-Fa-f0-9]{32,64}"))) {
+            onResult(
+                SetupResult(false, "رمز الربط غير صالح")
+            )
+            return
+        }
+
+        val environment = TermuxEnvironmentChecker.check(appContext)
+
+        if (!environment.readyForConnection) {
+            onResult(
+                SetupResult(
+                    false,
+                    "Termux أو صلاحية RUN_COMMAND غير جاهزة"
+                )
+            )
+            return
+        }
+
+        var expectedExecutionId = -1
+        var receiverRegistered = false
+        var completed = false
+
+        lateinit var receiver: BroadcastReceiver
+
+        fun finish(result: SetupResult) {
+            if (completed) return
+            completed = true
+
+            handler.removeCallbacksAndMessages(null)
+
+            if (receiverRegistered) {
+                try {
+                    appContext.unregisterReceiver(receiver)
+                } catch (_: Exception) {
+                }
+                receiverRegistered = false
+            }
+
+            onResult(result)
+        }
+
+        fun verifyServer(attempt: Int) {
+            Thread {
+                val ready = try {
+                    Socket().use { socket ->
+                        socket.connect(
+                            InetSocketAddress(HOST, PORT),
+                            1500
+                        )
+                        true
+                    }
+                } catch (_: Exception) {
+                    false
+                }
+
+                handler.post {
+                    if (completed) return@post
+
+                    if (ready) {
+                        finish(
+                            SetupResult(
+                                success = true,
+                                message = "تم تجهيز خادم الطرفية بنجاح"
+                            )
+                        )
+                    } else if (attempt >= 20) {
+                        finish(
+                            SetupResult(
+                                success = false,
+                                message = "انتهى الأمر لكن خادم الطرفية لم يبدأ",
+                                error = "تعذر الوصول إلى المنفذ $PORT"
+                            )
+                        )
+                    } else {
+                        handler.postDelayed(
+                            { verifyServer(attempt + 1) },
+                            500
+                        )
+                    }
+                }
+            }.start()
+        }
+
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context?,
+                intent: Intent?
+            ) {
+                if (intent?.action != PluginResultsService.ACTION_TERMUX_RESULT) {
+                    return
+                }
+
+                val receivedId = intent.getIntExtra(
+                    PluginResultsService.EXTRA_EXECUTION_ID,
+                    -1
+                )
+
+                if (receivedId != expectedExecutionId) return
+
+                val stdout = intent.getStringExtra("stdout").orEmpty()
+                val stderr = intent.getStringExtra("stderr").orEmpty()
+                val exitCode = intent.getIntExtra("exit_code", -1)
+                val errorCode = intent.getIntExtra("error_code", -1)
+                val errorMessage =
+                    intent.getStringExtra("error_message").orEmpty()
+
+                if (exitCode != 0 || errorCode != 0) {
+                    finish(
+                        SetupResult(
+                            success = false,
+                            message = "فشل تجهيز خادم الطرفية",
+                            output = stdout,
+                            error = listOf(stderr, errorMessage)
+                                .filter { it.isNotBlank() }
+                                .joinToString("\n")
+                        )
+                    )
+                    return
+                }
+
+                verifyServer(0)
+            }
+        }
+
+        try {
+            val filter = IntentFilter(
+                PluginResultsService.ACTION_TERMUX_RESULT
+            )
+
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(
+                    receiver,
+                    filter,
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+
+            receiverRegistered = true
+
+            handler.postDelayed(
+                {
+                    finish(
+                        SetupResult(
+                            false,
+                            "انتهت مهلة تجهيز خادم الطرفية"
+                        )
+                    )
+                },
+                180000
+            )
+
+            expectedExecutionId = TermuxCommandClient.execute(
+                context = appContext,
+                command = createSetupCommand(token)
+            )
+
+        } catch (exception: Exception) {
+            finish(
+                SetupResult(
+                    false,
+                    "تعذر بدء تجهيز الطرفية",
+                    error = exception.message.orEmpty()
+                )
+            )
+        }
     }
 
     fun connect(
@@ -188,10 +384,15 @@ Server().start()
         private var writer: java.io.OutputStream? = null
 
         private val closed = AtomicBoolean(false)
+        private val sender = Executors.newSingleThreadExecutor()
 
         fun start() {
             Thread {
                 try {
+                    require(token.matches(Regex("[A-Fa-f0-9]{32,64}"))) {
+                        "Invalid bridge token"
+                    }
+
                     val connection = Socket()
                     socket = connection
 
@@ -202,27 +403,29 @@ Server().start()
 
                     writer = connection.getOutputStream()
 
-                    writer?.write("$token\n".toByteArray())
+                    writer?.write("$token\n".toByteArray(Charsets.UTF_8))
                     writer?.flush()
 
-                    val reader = BufferedReader(
-                        InputStreamReader(
-                            connection.getInputStream(),
-                            Charsets.UTF_8
-                        )
-                    )
+                    val input = connection.getInputStream()
+                    val response = StringBuilder()
 
-                    val response = reader.readLine()
+                    while (response.length < 128) {
+                        val value = input.read()
+                        if (value == -1) break
+                        if (value == 10) break
+                        response.append(value.toChar())
+                    }
 
-                    if (response != "SYRIANO_PTY_READY") {
+                    if (response.toString() != "SYRIANO_PTY_READY") {
                         throw IllegalStateException(
-                            response ?: "No response from PTY server"
+                            response.toString().ifBlank {
+                                "No response from PTY server"
+                            }
                         )
                     }
 
                     onConnected()
 
-                    val input = connection.getInputStream()
                     val buffer = ByteArray(4096)
 
                     while (!closed.get()) {
@@ -257,12 +460,12 @@ Server().start()
         }
 
         fun send(text: String) {
-            Thread {
+            if (closed.get()) return
+
+            sender.execute {
                 try {
-                    if (!closed.get()) {
-                        writer?.write(text.toByteArray(Charsets.UTF_8))
-                        writer?.flush()
-                    }
+                    writer?.write(text.toByteArray(Charsets.UTF_8))
+                    writer?.flush()
                 } catch (exception: Exception) {
                     if (!closed.get()) {
                         onError(
@@ -270,11 +473,13 @@ Server().start()
                         )
                     }
                 }
-            }.start()
+            }
         }
 
         fun close() {
             if (closed.compareAndSet(false, true)) {
+                sender.shutdownNow()
+
                 try {
                     socket?.close()
                 } catch (_: Exception) {
