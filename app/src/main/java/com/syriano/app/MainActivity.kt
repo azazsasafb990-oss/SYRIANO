@@ -1,3 +1,4 @@
+
 package com.syriano.app
 
 import android.os.Bundle
@@ -8,12 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.syriano.app.ui.screens.HomeScreen
 import com.syriano.app.ui.screens.LearningScreen
 import com.syriano.app.ui.screens.SettingsScreen
 import com.syriano.app.ui.theme.*
+import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,9 +27,40 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             SyrianoTheme {
-                MainNavigation()
+                var showSplash by remember {
+                    mutableStateOf(true)
+                }
+
+                LaunchedEffect(Unit) {
+                    delay(1500)
+                    showSplash = false
+                }
+
+                if (showSplash) {
+                    SplashScreen()
+                } else {
+                    MainNavigation()
+                }
             }
         }
+    }
+}
+
+@Composable
+fun SplashScreen() {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF050505)),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "SYR",
+            color = Color(0xFFE8E8E8),
+            fontSize = 52.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 2.sp
+        )
     }
 }
 
