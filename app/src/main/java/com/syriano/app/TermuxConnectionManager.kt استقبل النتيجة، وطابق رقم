@@ -1,0 +1,153 @@
+
+package com.syriano.app
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+
+class TermuxConnectionManager {
+
+    data class ConnectionResult(
+        val success: Boolean,
+        val message: String,
+        val output: String,
+        val error: String,
+        val exitCode: Int
+    )
+
+    fun testConnection(
+        context: Context,
+        onResult: (ConnectionResult) -> Unit
+    ) {
+        val appContext = context.applicationContext
+        val environment = TermuxEnvironmentChecker.check(appContext)
+
+        if (!environment.termuxInstalled) {
+            onResult(
+                ConnectionResult(
+                    false,
+                    "Termux غير مثبت",
+                    "",
+                    "",
+                    -1
+                )
+            )
+            return
+        }
+
+        if (!environment.runCommandPermissionGranted) {
+            onResult(
+                ConnectionResult(
+                    false,
+                    "صلاحية RUN_COMMAND غير ممنوحة",
+                    "",
+                    "",
+                    -1
+                )
+            )
+            return
+        }
+
+        var expectedExecutionId = -1
+        var receiverRegistered = false
+        var completed = false
+
+        lateinit var receiver: BroadcastReceiver
+
+        fun finish(result: ConnectionResult) {
+            if (completed) return
+            completed = true
+
+            if (receiverRegistered) {
+                try {
+                    appContext.unregisterReceiver(receiver)
+                } catch (_: Exception) {
+                }
+                receiverRegistered = false
+            }
+
+            onResult(result)
+        }
+
+        receiver = object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context?,
+                intent: Intent?
+            ) {
+                if (intent?.action != PluginResultsService.ACTION_TERMUX_RESULT) {
+                    return
+                }
+
+                val receivedId = intent.getIntExtra(
+                    PluginResultsService.EXTRA_EXECUTION_ID,
+                    -1
+                )
+
+                if (receivedId != expectedExecutionId) return
+
+                val stdout = intent.getStringExtra("stdout").orEmpty()
+                val stderr = intent.getStringExtra("stderr").orEmpty()
+                val exitCode = intent.getIntExtra("exit_code", -1)
+                val errorCode = intent.getIntExtra("error_code", -1)
+                val errorMessage =
+                    intent.getStringExtra("error_message").orEmpty()
+
+                val success =
+                    exitCode == 0 &&
+                    errorCode == 0 &&
+                    stdout.contains("SYRIANO_CONNECTION_OK")
+
+                finish(
+                    ConnectionResult(
+                        success = success,
+                        message = if (success) {
+                            "تم الاتصال بنجاح مع Termux"
+                        } else {
+                            "فشل اختبار الاتصال"
+                        },
+                        output = stdout,
+                        error = listOf(stderr, errorMessage)
+                            .filter { it.isNotBlank() }
+                            .joinToString("\n"),
+                        exitCode = exitCode
+                    )
+                )
+            }
+        }
+
+        try {
+            val filter = IntentFilter(
+                PluginResultsService.ACTION_TERMUX_RESULT
+            )
+
+            if (Build.VERSION.SDK_INT >= 33) {
+                appContext.registerReceiver(
+                    receiver,
+                    filter,
+                    Context.RECEIVER_NOT_EXPORTED
+                )
+            } else {
+                appContext.registerReceiver(receiver, filter)
+            }
+
+            receiverRegistered = true
+
+            expectedExecutionId = TermuxCommandClient.execute(
+                context = appContext,
+                command = "echo SYRIANO_CONNECTION_OK"
+            )
+        } catch (exception: Exception) {
+            finish(
+                ConnectionResult(
+                    success = false,
+                    message = "تعذر إرسال أمر الاختبار",
+                    output = "",
+                    error = exception.message.orEmpty(),
+                    exitCode = -1
+                )
+            )
+        }
+    }
+}
