@@ -37,10 +37,13 @@ import threading
 
 HOST = "127.0.0.1"
 PORT = 8765
-TOKEN_PATH = os.path.expanduser("~/.syriano/pty_token")
+HOME = os.path.expanduser("~/.syriano")
 
-with open(TOKEN_PATH, "r") as token_file:
-    TOKEN = token_file.read().strip()
+with open(os.path.join(HOME, "pty_token"), "r") as f:
+    TOKEN = f.read().strip()
+
+with open(os.path.join(HOME, "environment"), "r") as f:
+    ENVIRONMENT = f.read().strip()
 
 class Handler:
     def __init__(self, conn):
@@ -64,12 +67,22 @@ class Handler:
                 self.conn.sendall(b"AUTH_FAILED\n")
                 return
 
-            self.conn.sendall(b"SYRIANO_PTY_READY\n")
+            if ENVIRONMENT == "Linux":
+                command = [
+                    "proot-distro",
+                    "login",
+                    "debian",
+                    "--",
+                    "bash",
+                    "-l"
+                ]
+            else:
+                command = ["bash", "-l"]
 
             self.master, slave = pty.openpty()
 
             self.process = subprocess.Popen(
-                ["bash", "-l"],
+                command,
                 stdin=slave,
                 stdout=slave,
                 stderr=slave,
@@ -78,6 +91,7 @@ class Handler:
             )
 
             os.close(slave)
+            self.conn.sendall(b"SYRIANO_PTY_READY\n")
 
             while True:
                 readable, _, _ = select.select(
@@ -142,61 +156,89 @@ class Server:
 Server().start()
 """.trimIndent()
 
-    private fun createSetupCommand(token: String): String {
+    private fun createSetupCommand(
+        token: String,
+        environment: String
+    ): String {
         val encodedScript = Base64.encodeToString(
             serverScript.toByteArray(Charsets.UTF_8),
             Base64.NO_WRAP
         )
 
+        val installLinux = if (environment == "Linux") {
+            """
+            pkg install -y proot-distro &&
+            if ! proot-distro login debian -- true >/dev/null 2>&1; then
+                proot-distro install debian
+            fi &&
+            proot-distro login debian -- bash -lc 'apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y bash coreutils nano curl wget git python3 python3-pip ca-certificates iproute2 procps'
+            """.trimIndent()
+        } else {
+            "true"
+        }
+
         return """
+            set -e
             pkg install -y python &&
+            $installLinux &&
             mkdir -p ~/.syriano &&
             printf '%s' '$token' > ~/.syriano/pty_token &&
+            printf '%s' '$environment' > ~/.syriano/environment &&
             chmod 600 ~/.syriano/pty_token &&
             printf '%s' '$encodedScript' | base64 -d > ~/.syriano/pty_server.py &&
             chmod 700 ~/.syriano/pty_server.py &&
+            (pkill -f '[p]ty_server.py' 2>/dev/null || true) &&
             (nohup python ~/.syriano/pty_server.py >/dev/null 2>&1 </dev/null &)
         """.trimIndent()
     }
 
     fun prepare(
         context: Context,
-        token: String
+        token: String,
+        environment: String = "Termux"
     ): Int {
         require(token.matches(Regex("[A-Fa-f0-9]{32,64}"))) {
             "Invalid bridge token"
         }
 
-        val environment = TermuxEnvironmentChecker.check(context)
+        require(environment == "Termux" || environment == "Linux") {
+            "Invalid environment"
+        }
 
-        check(environment.readyForConnection) {
+        val check = TermuxEnvironmentChecker.check(context)
+
+        check(check.readyForConnection) {
             "Termux or RUN_COMMAND permission is unavailable"
         }
 
         return TermuxCommandClient.execute(
             context = context,
-            command = createSetupCommand(token)
+            command = createSetupCommand(token, environment)
         )
     }
 
     fun prepareAndVerify(
         context: Context,
         token: String,
+        environment: String = "Termux",
         onResult: (SetupResult) -> Unit
     ) {
         val appContext = context.applicationContext
         val handler = Handler(Looper.getMainLooper())
 
         if (!token.matches(Regex("[A-Fa-f0-9]{32,64}"))) {
-            onResult(
-                SetupResult(false, "رمز الربط غير صالح")
-            )
+            onResult(SetupResult(false, "رمز الربط غير صالح"))
             return
         }
 
-        val environment = TermuxEnvironmentChecker.check(appContext)
+        if (environment != "Termux" && environment != "Linux") {
+            onResult(SetupResult(false, "اختيار البيئة غير صالح"))
+            return
+        }
 
-        if (!environment.readyForConnection) {
+        val check = TermuxEnvironmentChecker.check(appContext)
+
+        if (!check.readyForConnection) {
             onResult(
                 SetupResult(
                     false,
@@ -235,9 +277,26 @@ Server().start()
                     Socket().use { socket ->
                         socket.connect(
                             InetSocketAddress(HOST, PORT),
-                            1500
+                            2000
                         )
-                        true
+                        socket.soTimeout = 3000
+
+                        val output = socket.getOutputStream()
+                        output.write(
+                            "$token\n".toByteArray(Charsets.UTF_8)
+                        )
+                        output.flush()
+
+                        val input = socket.getInputStream()
+                        val response = StringBuilder()
+
+                        while (response.length < 128) {
+                            val value = input.read()
+                            if (value == -1 || value == 10) break
+                            response.append(value.toChar())
+                        }
+
+                        response.toString() == "SYRIANO_PTY_READY"
                     }
                 } catch (_: Exception) {
                     false
@@ -249,22 +308,26 @@ Server().start()
                     if (ready) {
                         finish(
                             SetupResult(
-                                success = true,
-                                message = "تم تجهيز خادم الطرفية بنجاح"
+                                true,
+                                if (environment == "Linux") {
+                                    "تم تجهيز Debian وخادم الطرفية بنجاح"
+                                } else {
+                                    "تم تجهيز خادم الطرفية بنجاح"
+                                }
                             )
                         )
-                    } else if (attempt >= 20) {
+                    } else if (attempt >= 30) {
                         finish(
                             SetupResult(
-                                success = false,
-                                message = "انتهى الأمر لكن خادم الطرفية لم يبدأ",
-                                error = "تعذر الوصول إلى المنفذ $PORT"
+                                false,
+                                "تعذر تشغيل خادم الطرفية",
+                                error = "لم تكتمل المصافحة مع الخادم على المنفذ $PORT"
                             )
                         )
                     } else {
                         handler.postDelayed(
                             { verifyServer(attempt + 1) },
-                            500
+                            1000
                         )
                     }
                 }
@@ -287,18 +350,28 @@ Server().start()
 
                 if (receivedId != expectedExecutionId) return
 
-                val stdout = intent.getStringExtra("stdout").orEmpty()
-                val stderr = intent.getStringExtra("stderr").orEmpty()
-                val exitCode = intent.getIntExtra("exit_code", -1)
-                val errorCode = intent.getIntExtra("error_code", -1)
-                val errorMessage =
-                    intent.getStringExtra("error_message").orEmpty()
+                val bundle = intent.getBundleExtra("result")
+
+                val stdout = bundle?.getString("stdout")
+                    ?: intent.getStringExtra("stdout").orEmpty()
+
+                val stderr = bundle?.getString("stderr")
+                    ?: intent.getStringExtra("stderr").orEmpty()
+
+                val exitCode = bundle?.getInt("exitCode", -1)
+                    ?: intent.getIntExtra("exitCode", -1)
+
+                val errorCode = bundle?.getInt("err", 0)
+                    ?: intent.getIntExtra("err", 0)
+
+                val errorMessage = bundle?.getString("errmsg")
+                    ?: intent.getStringExtra("errmsg").orEmpty()
 
                 if (exitCode != 0 || errorCode != 0) {
                     finish(
                         SetupResult(
-                            success = false,
-                            message = "فشل تجهيز خادم الطرفية",
+                            false,
+                            "فشل تجهيز المحرك",
                             output = stdout,
                             error = listOf(stderr, errorMessage)
                                 .filter { it.isNotBlank() }
@@ -334,23 +407,23 @@ Server().start()
                     finish(
                         SetupResult(
                             false,
-                            "انتهت مهلة تجهيز خادم الطرفية"
+                            "انتهت مهلة تجهيز المحرك"
                         )
                     )
                 },
-                180000
+                900000
             )
 
             expectedExecutionId = TermuxCommandClient.execute(
                 context = appContext,
-                command = createSetupCommand(token)
+                command = createSetupCommand(token, environment)
             )
 
         } catch (exception: Exception) {
             finish(
                 SetupResult(
                     false,
-                    "تعذر بدء تجهيز الطرفية",
+                    "تعذر بدء تجهيز المحرك",
                     error = exception.message.orEmpty()
                 )
             )
@@ -364,10 +437,10 @@ Server().start()
         onError: (String) -> Unit
     ): PtySession {
         val session = PtySession(
-            token = token,
-            onConnected = onConnected,
-            onOutput = onOutput,
-            onError = onError
+            token,
+            onConnected,
+            onOutput,
+            onError
         )
 
         session.start()
@@ -403,7 +476,9 @@ Server().start()
 
                     writer = connection.getOutputStream()
 
-                    writer?.write("$token\n".toByteArray(Charsets.UTF_8))
+                    writer?.write(
+                        "$token\n".toByteArray(Charsets.UTF_8)
+                    )
                     writer?.flush()
 
                     val input = connection.getInputStream()
@@ -411,8 +486,7 @@ Server().start()
 
                     while (response.length < 128) {
                         val value = input.read()
-                        if (value == -1) break
-                        if (value == 10) break
+                        if (value == -1 || value == 10) break
                         response.append(value.toChar())
                     }
 
@@ -430,7 +504,6 @@ Server().start()
 
                     while (!closed.get()) {
                         val count = input.read(buffer)
-
                         if (count == -1) break
 
                         onOutput(
