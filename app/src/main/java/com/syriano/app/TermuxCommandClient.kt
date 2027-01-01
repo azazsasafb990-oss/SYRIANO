@@ -1,3 +1,4 @@
+
 package com.syriano.app
 
 import android.app.PendingIntent
@@ -13,10 +14,14 @@ object TermuxCommandClient {
     fun execute(
         context: Context,
         command: String,
-        workingDirectory: String = "/data/data/com.termux/files/home"
+        workingDirectory: String = "/data/data/com.termux/files/home",
+        onExecutionIdCreated: (Int) -> Unit = {}
     ): Int {
 
         val executionId = PluginResultsService.getNextExecutionId()
+
+        // Register the ID before Termux starts executing the command.
+        onExecutionIdCreated(executionId)
 
         val resultIntent = Intent(
             context,
