@@ -350,7 +350,6 @@ Server().start()
 
                 if (receivedId != expectedExecutionId) return
 
-                // قراءة المفاتيح نفسها التي يرسلها PluginResultsService.
                 val stdout = intent.getStringExtra(
                     PluginResultsService.KEY_STDOUT
                 ).orEmpty()
@@ -420,9 +419,13 @@ Server().start()
                 900000
             )
 
-            expectedExecutionId = TermuxCommandClient.execute(
+            // The callback sets the expected ID before startService is called.
+            TermuxCommandClient.execute(
                 context = appContext,
-                command = createSetupCommand(token, environment)
+                command = createSetupCommand(token, environment),
+                onExecutionIdCreated = { id ->
+                    expectedExecutionId = id
+                }
             )
 
         } catch (exception: Exception) {
