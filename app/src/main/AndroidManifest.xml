@@ -8,7 +8,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:label="SYRIANO"
         android:supportsRtl="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/AppTheme">
 
         <activity
             android:name=".MainActivity"
