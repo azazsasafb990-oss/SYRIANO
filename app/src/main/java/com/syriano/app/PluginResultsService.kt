@@ -18,10 +18,16 @@ class PluginResultsService : IntentService("SYRIANO-Termux-Results") {
         val exitCode = result.getInt(TERMUX_EXIT_CODE, -1)
         val errorCode = result.getInt(TERMUX_ERROR_CODE, -1)
         val errorMessage = result.getString(TERMUX_ERROR_MESSAGE).orEmpty()
-        val stdoutOriginalLength =
-            result.getInt(TERMUX_STDOUT_ORIGINAL_LENGTH, stdout.length)
-        val stderrOriginalLength =
-            result.getInt(TERMUX_STDERR_ORIGINAL_LENGTH, stderr.length)
+
+        val stdoutOriginalLength = result.getInt(
+            TERMUX_STDOUT_ORIGINAL_LENGTH,
+            stdout.length
+        )
+
+        val stderrOriginalLength = result.getInt(
+            TERMUX_STDERR_ORIGINAL_LENGTH,
+            stderr.length
+        )
 
         getSharedPreferences(PREFERENCES_NAME, MODE_PRIVATE)
             .edit()
@@ -38,6 +44,7 @@ class PluginResultsService : IntentService("SYRIANO-Termux-Results") {
 
         val resultBroadcast = Intent(ACTION_TERMUX_RESULT).apply {
             setPackage(packageName)
+
             putExtra(EXTRA_EXECUTION_ID, executionId)
             putExtra(KEY_STDOUT, stdout)
             putExtra(KEY_STDERR, stderr)
@@ -55,14 +62,15 @@ class PluginResultsService : IntentService("SYRIANO-Termux-Results") {
         const val EXTRA_EXECUTION_ID = "execution_id"
         const val ACTION_TERMUX_RESULT = "com.syriano.app.TERMUX_RESULT"
 
+        const val KEY_STDOUT = "stdout"
+        const val KEY_STDERR = "stderr"
+        const val KEY_EXIT_CODE = "exit_code"
+        const val KEY_ERROR_CODE = "error_code"
+        const val KEY_ERROR_MESSAGE = "error_message"
+
         private const val PREFERENCES_NAME = "syriano_termux_results"
 
         private const val KEY_EXECUTION_ID = "execution_id"
-        private const val KEY_STDOUT = "stdout"
-        private const val KEY_STDERR = "stderr"
-        private const val KEY_EXIT_CODE = "exit_code"
-        private const val KEY_ERROR_CODE = "error_code"
-        private const val KEY_ERROR_MESSAGE = "error_message"
         private const val KEY_STDOUT_ORIGINAL_LENGTH = "stdout_original_length"
         private const val KEY_STDERR_ORIGINAL_LENGTH = "stderr_original_length"
         private const val KEY_RESULT_RECEIVED = "result_received"
