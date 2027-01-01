@@ -1,6 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- السماح لـ SYRIANO بطلب تنفيذ أوامر داخل Termux -->
+    <uses-permission
+        android:name="com.termux.permission.RUN_COMMAND" />
+
+    <!-- السماح للتطبيق باكتشاف Termux -->
+    <queries>
+        <package android:name="com.termux" />
+    </queries>
+
     <application
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
