@@ -132,6 +132,10 @@ fun ConnectionSetupScreen() {
         mutableStateOf(TermuxEnvironmentChecker.check(context))
     }
 
+    var externalAppsConfirmed by remember {
+        mutableStateOf(false)
+    }
+
     var connectionStatus by remember {
         mutableStateOf("لم يتم اختبار الاتصال بعد")
     }
@@ -152,9 +156,16 @@ fun ConnectionSetupScreen() {
         mutableStateOf(UUID.randomUUID().toString().take(8).uppercase())
     }
 
+    val externalAppsCommand =
+        "mkdir -p ~/.termux && touch ~/.termux/termux.properties && if grep -q '^[[:space:]]*allow-external-apps[[:space:]]*=' ~/.termux/termux.properties; then sed -i 's/^[[:space:]]*allow-external-apps[[:space:]]*=.*/allow-external-apps = true/' ~/.termux/termux.properties; else printf '\\nallow-external-apps = true\\n' >> ~/.termux/termux.properties; fi && termux-reload-settings"
+
     fun refreshChecks() {
         checks = TermuxEnvironmentChecker.check(context)
-        if (!checks.termuxInstalled || !checks.runCommandPermissionGranted) {
+
+        if (!checks.termuxInstalled ||
+            !checks.runCommandPermissionGranted ||
+            !externalAppsConfirmed
+        ) {
             connectionSuccess = false
             connectionStatus = "توجد شروط غير مكتملة"
         }
@@ -169,6 +180,16 @@ fun ConnectionSetupScreen() {
         } else {
             helpText = "تطبيق Termux غير مثبت على الجهاز."
         }
+    }
+
+    fun copyText(text: String, label: String) {
+        val clipboard = context.getSystemService(
+            Context.CLIPBOARD_SERVICE
+        ) as ClipboardManager
+
+        clipboard.setPrimaryClip(
+            ClipData.newPlainText(label, text)
+        )
     }
 
     Column(
@@ -186,7 +207,7 @@ fun ConnectionSetupScreen() {
         )
 
         Text(
-            text = "اختر البيئة التي تريد تشغيلها من خلال SYRIANO.",
+            text = "أكمل الشروط التالية حتى يتمكن SYRIANO من تشغيل البيئة.",
             color = Muted,
             fontSize = 14.sp
         )
@@ -227,7 +248,7 @@ fun ConnectionSetupScreen() {
                 shape = MaterialTheme.shapes.medium
             ) {
                 Text(
-                    text = "سيستخدم SYRIANO تطبيق Termux كمحرك، ثم يجهز توزيعة Linux داخله تلقائياً. إعداد Linux لم يُنفذ بعد.",
+                    text = "سيستخدم SYRIANO تطبيق Termux كمحرك، ثم يثبت Debian ويجهزه داخله تلقائياً. إعداد Linux لم يُنفذ بعد.",
                     color = Color.White,
                     modifier = Modifier.padding(14.dp)
                 )
@@ -244,8 +265,8 @@ fun ConnectionSetupScreen() {
         )
 
         CheckRow(
-            title = "Termux",
-            description = "التحقق من وجود التطبيق",
+            title = "1. تثبيت Termux",
+            description = "وجود تطبيق Termux على الجهاز",
             passed = checks.termuxInstalled,
             onHelp = {
                 helpText = "يجب تثبيت Termux من مصدر رسمي. إذا كان مثبتاً، لن تحتاج إلى تنزيله مرة أخرى."
@@ -253,29 +274,38 @@ fun ConnectionSetupScreen() {
         )
 
         CheckRow(
-            title = "الصلاحيات",
+            title = "2. صلاحية RUN_COMMAND",
             description = "السماح لـ SYRIANO بإرسال الأوامر",
             passed = checks.runCommandPermissionGranted,
             onHelp = {
-                helpText = "افتح معلومات تطبيق SYRIANO في إعدادات Android، وابحث عن صلاحية RUN_COMMAND واسمح بها إذا ظهرت."
+                helpText = "هذه صلاحية Android تسمح لـ SYRIANO بطلب تشغيل الأوامر عبر Termux. يجب منحها من إعدادات Android إذا ظهرت ضمن صلاحيات التطبيق."
             }
         )
 
         CheckRow(
-            title = "كود الربط",
+            title = "3. السماح بالتطبيقات الخارجية",
+            description = "allow-external-apps = true",
+            passed = externalAppsConfirmed,
+            onHelp = {
+                helpText = "هذا إعداد أمان داخل Termux. سننسخ لك أمراً يفعّله في ملف إعدادات Termux، ثم تعود إلى SYRIANO وتؤكد إتمامه."
+            }
+        )
+
+        CheckRow(
+            title = "4. كود الربط",
             description = "رمز أولي خاص بهذه الجلسة",
             passed = false,
             onHelp = {
-                helpText = "هذا الرمز حالياً للنسخ فقط. لم ننفذ بعد سكربت Termux الذي يستقبله ويتحقق منه، لذلك لا يعتبر الربط مكتملاً."
+                helpText = "الكود الحالي للنسخ فقط. بروتوكول الربط الفعلي لم يُنفذ بعد."
             }
         )
 
         CheckRow(
-            title = "الاتصال",
+            title = "5. الاتصال",
             description = connectionStatus,
             passed = connectionSuccess,
             onHelp = {
-                helpText = "سيتم إرسال أمر تجريبي إلى Termux، ولن نعتبر الاتصال ناجحاً إلا بعد استلام النتيجة الصحيحة."
+                helpText = "سيُرسل SYRIANO أمراً تجريبياً إلى Termux، ثم ينتظر استلام النتيجة للتحقق من الاتصال."
             }
         )
 
@@ -306,25 +336,33 @@ fun ConnectionSetupScreen() {
             },
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("إعداد الصلاحيات")
+            Text("إعداد صلاحيات SYRIANO")
         }
 
-        OutlinedButton(
+        Button(
             onClick = {
-                val clipboard = context.getSystemService(
-                    Context.CLIPBOARD_SERVICE
-                ) as ClipboardManager
-
-                clipboard.setPrimaryClip(
-                    ClipData.newPlainText("SYRIANO Binding Code", bindingCode)
+                copyText(
+                    externalAppsCommand,
+                    "Termux external apps setup"
                 )
-
                 openTermux()
             },
             modifier = Modifier.fillMaxWidth(),
             enabled = checks.termuxInstalled
         ) {
-            Text("نسخ كود الربط وفتح Termux")
+            Text("نسخ أمر التفعيل وفتح Termux")
+        }
+
+        OutlinedButton(
+            onClick = {
+                externalAppsConfirmed = true
+                connectionSuccess = false
+                connectionStatus = "تم تأكيد التفعيل يدوياً، بانتظار اختبار الاتصال"
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = checks.termuxInstalled && !externalAppsConfirmed
+        ) {
+            Text("تم تفعيل السماح داخل Termux")
         }
 
         Surface(
@@ -347,6 +385,15 @@ fun ConnectionSetupScreen() {
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 3.sp
                 )
+
+                OutlinedButton(
+                    onClick = {
+                        copyText(bindingCode, "SYRIANO Binding Code")
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("نسخ كود الربط")
+                }
             }
         }
 
@@ -356,6 +403,7 @@ fun ConnectionSetupScreen() {
 
                 if (checks.termuxInstalled &&
                     checks.runCommandPermissionGranted &&
+                    externalAppsConfirmed &&
                     !testing
                 ) {
                     testing = true
@@ -370,7 +418,9 @@ fun ConnectionSetupScreen() {
                 } else if (!checks.termuxInstalled) {
                     connectionStatus = "Termux غير مثبت"
                 } else if (!checks.runCommandPermissionGranted) {
-                    connectionStatus = "الصلاحية غير ممنوحة"
+                    connectionStatus = "صلاحية RUN_COMMAND غير ممنوحة"
+                } else if (!externalAppsConfirmed) {
+                    connectionStatus = "لم تؤكد تفعيل السماح بالتطبيقات الخارجية"
                 }
             },
             modifier = Modifier.fillMaxWidth(),
